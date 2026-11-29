@@ -1,0 +1,4 @@
+version: ${project.version}
+commit_hash: 28471b04a3c4d6aa4b941126f9229d654fa7f049
+platform: paper
+channel: release
