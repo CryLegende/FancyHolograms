@@ -39,6 +39,8 @@ public final class FancyHologramsConfiguration implements HologramConfiguration 
     private static final String CONFIG_PAGES_BOX_MAX = "pages.click_box_max_width";
     private static final String CONFIG_PAGES_ICON_HEIGHT = "pages.icon_height";
     private static final String CONFIG_PAGES_SOUND = "pages.page_sound";
+    private static final String CONFIG_PAGES_SOUND_VOLUME = "pages.page_sound_volume";
+    private static final String CONFIG_PAGES_SOUND_PITCH = "pages.page_sound_pitch";
     private static final Map<String, List<String>> CONFIG_COMMENTS = Map.ofEntries(
             Map.entry(CONFIG_VERSION, List.of("Config version, do not modify.")),
             Map.entry(CONFIG_AUTOSAVE_ENABLED, List.of("Whether autosave is enabled.")),
@@ -59,7 +61,9 @@ public final class FancyHologramsConfiguration implements HologramConfiguration 
             Map.entry(CONFIG_PAGES_BOX_MIN, List.of("Paged holograms: the click box is as wide as the text, kept between these two widths in blocks.")),
             Map.entry(CONFIG_PAGES_BOX_MAX, List.of("A wider box would catch the clicks of a player standing close to it.")),
             Map.entry(CONFIG_PAGES_ICON_HEIGHT, List.of("Paged holograms: room taken above the text by a page icon, in blocks.")),
-            Map.entry(CONFIG_PAGES_SOUND, List.of("Paged holograms: sound played to the player when a page turns (a game sound key such as ui.button.click), empty for none."))
+            Map.entry(CONFIG_PAGES_SOUND, List.of("Paged holograms: sound played to the player alone when a page turns (a game sound key, the navigation sound of the SkyHand sound charter by default), empty for none.")),
+            Map.entry(CONFIG_PAGES_SOUND_VOLUME, List.of("Volume of the page sound.")),
+            Map.entry(CONFIG_PAGES_SOUND_PITCH, List.of("Pitch of the page sound."))
     );
     /**
      * Indicates whether autosave is enabled.
@@ -112,6 +116,8 @@ public final class FancyHologramsConfiguration implements HologramConfiguration 
     private double pagesBoxMaxWidth;
     private double pagesIconHeight;
     private String pagesSound;
+    private float pagesSoundVolume;
+    private float pagesSoundPitch;
 
     private void updateChecker(@NotNull FancyHolograms plugin, @NotNull FileConfiguration config) {
         final int latestVersion = 1;
@@ -189,7 +195,9 @@ public final class FancyHologramsConfiguration implements HologramConfiguration 
         pagesBoxMinWidth = ((Number) ConfigHelper.getOrDefault(config, CONFIG_PAGES_BOX_MIN, 0.6)).doubleValue();
         pagesBoxMaxWidth = Math.max(pagesBoxMinWidth, ((Number) ConfigHelper.getOrDefault(config, CONFIG_PAGES_BOX_MAX, 2.0)).doubleValue());
         pagesIconHeight = ((Number) ConfigHelper.getOrDefault(config, CONFIG_PAGES_ICON_HEIGHT, 0.6)).doubleValue();
-        pagesSound = String.valueOf(ConfigHelper.getOrDefault(config, CONFIG_PAGES_SOUND, ""));
+        pagesSound = String.valueOf(ConfigHelper.getOrDefault(config, CONFIG_PAGES_SOUND, "item.book.page_turn"));
+        pagesSoundVolume = ((Number) ConfigHelper.getOrDefault(config, CONFIG_PAGES_SOUND_VOLUME, 0.8)).floatValue();
+        pagesSoundPitch = ((Number) ConfigHelper.getOrDefault(config, CONFIG_PAGES_SOUND_PITCH, 1.0)).floatValue();
         CONFIG_COMMENTS.forEach(config::setInlineComments);
 
         config.set(CONFIG_REPORT_ERRORS_TO_SENTRY, null);
@@ -295,5 +303,13 @@ public final class FancyHologramsConfiguration implements HologramConfiguration 
 
     public String getPagesSound() {
         return pagesSound;
+    }
+
+    public float getPagesSoundVolume() {
+        return pagesSoundVolume;
+    }
+
+    public float getPagesSoundPitch() {
+        return pagesSoundPitch;
     }
 }

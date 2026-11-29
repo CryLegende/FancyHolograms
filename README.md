@@ -12,6 +12,8 @@ plugin built against FancyHolograms 2.x keeps working (the API only gained metho
   `click_right`): `next_page`, `previous_page`, `page <n>`, `player_command <command>`, `console_command <command>`
   (`{player}` = the player's name).
 - **Page icons.** `icon: <item>` shows an item above the text of a page, spinning like an item on the ground.
+- A page turn plays the navigation sound of the SkyHand sound charter to the player alone (`pages.page_sound`,
+  `page_sound_volume`, `page_sound_pitch` in `config.yml`).
 - Click boxes and icons are sent by packets with packetevents (optional: without it, pages show but cannot be clicked).
 - **Commands:** `/hologram edit <name> page list|add|remove <n>|<n> setLine|addLine|removeLine ...`,
   `/hologram edit <name> click <page> <left|right> <action|clear>`, `/hologram edit <name> icon <page> <item|none>`;
