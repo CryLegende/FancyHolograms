@@ -96,7 +96,9 @@ public final class PageActions {
             hologram.refreshHologram(player);
             Sound sound = sound(config.getPagesSound());
             if (sound != null) {
-                player.getScheduler().run(FancyHolograms.get(), task -> player.playSound(player.getLocation(), sound, 1f, 1f), null);
+                float volume = config.getPagesSoundVolume();
+                float pitch = config.getPagesSoundPitch();
+                player.getScheduler().run(FancyHolograms.get(), task -> player.playSound(player, sound, volume, pitch), null);
             }
         }
     }
