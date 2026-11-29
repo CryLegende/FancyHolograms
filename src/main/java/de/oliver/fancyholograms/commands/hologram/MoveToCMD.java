@@ -3,7 +3,9 @@ package de.oliver.fancyholograms.commands.hologram;
 import de.oliver.fancyholograms.api.hologram.Hologram;
 import de.oliver.fancyholograms.commands.Subcommand;
 import de.oliver.fancylib.MessageHelper;
+import org.bukkit.Bukkit;
 import org.bukkit.Location;
+import org.bukkit.World;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
 import org.jetbrains.annotations.NotNull;
@@ -25,32 +27,37 @@ public class MoveToCMD implements Subcommand {
             MessageHelper.error(sender, "You don't have the required permission to move a hologram");
             return false;
         }
-        if (!(sender instanceof Player player)) {
-            MessageHelper.error(sender, "You must be a sender to use this command");
+        // SkyHand: also from the console, "~~" then means the hologram's own position; a 9th argument names the world
+        final Player player = sender instanceof Player p ? p : null;
+        final Location caller = player != null ? player.getLocation() : hologram.getData().getLocation();
+
+        if (args.length < 6) {
+            MessageHelper.error(sender, "Wrong usage: /hologram help");
             return false;
         }
 
-        if (args.length < 3) {
-            MessageHelper.error(player, "Wrong usage: /hologram help");
-            return false;
-        }
-
-        final var x = MoveHereCMD.calculateCoordinate(args[3], hologram.getData().getLocation(), player.getLocation(), Location::x);
-        final var y = MoveHereCMD.calculateCoordinate(args[4], hologram.getData().getLocation(), player.getLocation(), Location::y);
-        final var z = MoveHereCMD.calculateCoordinate(args[5], hologram.getData().getLocation(), player.getLocation(), Location::z);
+        final var x = MoveHereCMD.calculateCoordinate(args[3], hologram.getData().getLocation(), caller, Location::x);
+        final var y = MoveHereCMD.calculateCoordinate(args[4], hologram.getData().getLocation(), caller, Location::y);
+        final var z = MoveHereCMD.calculateCoordinate(args[5], hologram.getData().getLocation(), caller, Location::z);
 
         if (x == null || y == null || z == null) {
-            MessageHelper.error(player, "Could not parse position");
+            MessageHelper.error(sender, "Could not parse position");
             return false;
         }
 
-        final var location = new Location(player.getWorld(), x, y, z, hologram.getData().getLocation().getYaw(), hologram.getData().getLocation().getPitch());
+        final World world = args.length > 8 ? Bukkit.getWorld(args[8]) : player != null ? player.getWorld() : hologram.getData().getLocation().getWorld();
+        if (world == null) {
+            MessageHelper.error(sender, "Could not find world: " + args[8]);
+            return false;
+        }
+
+        final var location = new Location(world, x, y, z, hologram.getData().getLocation().getYaw(), hologram.getData().getLocation().getPitch());
 
         if (args.length > 6) {
-            final var yaw = MoveHereCMD.calculateCoordinate(args[6], hologram.getData().getLocation(), player.getLocation(), loc -> loc.getYaw() + 180f);
+            final var yaw = MoveHereCMD.calculateCoordinate(args[6], hologram.getData().getLocation(), caller, loc -> loc.getYaw() + 180f);
 
             if (yaw == null) {
-                MessageHelper.error(player, "Could not parse yaw");
+                MessageHelper.error(sender, "Could not parse yaw");
                 return false;
             }
 
@@ -58,16 +65,16 @@ public class MoveToCMD implements Subcommand {
         }
 
         if (args.length > 7) {
-            final var pitch = MoveHereCMD.calculateCoordinate(args[7], hologram.getData().getLocation(), player.getLocation(), Location::getPitch);
+            final var pitch = MoveHereCMD.calculateCoordinate(args[7], hologram.getData().getLocation(), caller, Location::getPitch);
 
             if (pitch == null) {
-                MessageHelper.error(player, "Could not parse pitch");
+                MessageHelper.error(sender, "Could not parse pitch");
                 return false;
             }
 
             location.setPitch(pitch.floatValue());
         }
 
-        return MoveHereCMD.setLocation(player, hologram, location, true);
+        return MoveHereCMD.setLocation(sender, hologram, location, true);
     }
 }

@@ -98,6 +98,16 @@ public abstract class Hologram {
     protected abstract void refresh(@NotNull final Player player);
 
     /**
+     * Sends a player only what changed in the text since it was last sent to him (placeholder updates).
+     * Implementations that cannot tell fall back to a full {@link #refresh(Player)}.
+     *
+     * @param player the player to refresh the text for
+     */
+    protected void refreshText(@NotNull final Player player) {
+        refresh(player);
+    }
+
+    /**
      * Create the hologram entity.
      * Only run this if creating custom Hologram implementations as this is run in
      * {@link de.oliver.fancyholograms.api.HologramManager#create(HologramData)}.
@@ -230,6 +240,19 @@ public abstract class Hologram {
                 .toList();
 
         refreshHologram(players);
+    }
+
+    /**
+     * Sends the viewers in the hologram's world what changed in its text (placeholder updates).
+     */
+    public final void refreshTextForViewersInWorld() {
+        World world = data.getLocation().getWorld();
+        for (UUID viewer : getViewers()) {
+            Player player = Bukkit.getPlayer(viewer);
+            if (player != null && player.getWorld().equals(world)) {
+                refreshText(player);
+            }
+        }
     }
 
     /**
@@ -366,11 +389,15 @@ public abstract class Hologram {
             return null;
         }
 
-        final String rawText = String.join("\n", textData.getText());
+        // SkyHand: each player sees the page he is reading; the cache is keyed by player and page
+        final int page = player != null && textData.getPageCount() > 1
+                ? Math.min(HologramPages.get(getName(), player.getUniqueId()), textData.getPageCount() - 1) : 0;
+        final String rawText = String.join("\n", textData.getPageText(page));
+        final String allText = textData.getPageCount() > 1 ? allPagesText(textData) : rawText;
 
-        if (!rawText.equals(lastRawText)) {
+        if (!allText.equals(lastRawText)) {
             cachedTextPerPlayer.invalidateAll();
-            lastRawText = rawText;
+            lastRawText = allText;
         }
 
         if (Bukkit.isStopping()) {
@@ -378,7 +405,9 @@ public abstract class Hologram {
         }
 
         final boolean cacheText = FancyHologramsPlugin.get().getHologramConfiguration().isTextCacheEnabled();
-        final UUID cacheKey = player != null ? player.getUniqueId() : NULL_PLAYER_KEY;
+        final UUID cacheKey = player == null ? NULL_PLAYER_KEY
+                : page == 0 ? player.getUniqueId()
+                : new UUID(player.getUniqueId().getMostSignificantBits(), player.getUniqueId().getLeastSignificantBits() ^ page);
         if (cacheText) {
             final Component cached = cachedTextPerPlayer.getIfPresent(cacheKey);
             if (cached != null) {
@@ -391,6 +420,14 @@ public abstract class Hologram {
             cachedTextPerPlayer.put(cacheKey, translated);
         }
         return translated;
+    }
+
+    private static String allPagesText(TextHologramData textData) {
+        StringBuilder all = new StringBuilder(String.join("\n", textData.getText()));
+        for (var page : textData.getPages()) {
+            all.append('\u0000').append(String.join("\n", page.getText()));
+        }
+        return all.toString();
     }
 
     @ApiStatus.Internal

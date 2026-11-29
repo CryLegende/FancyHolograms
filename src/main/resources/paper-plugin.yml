@@ -21,6 +21,10 @@ dependencies:
       load: BEFORE
       required: false
       join-classpath: true
+    packetevents:
+      load: BEFORE
+      required: false
+      join-classpath: true
     floodgate:
       load: BEFORE
       required: false

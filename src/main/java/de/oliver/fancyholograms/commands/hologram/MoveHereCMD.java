@@ -21,6 +21,10 @@ import java.util.function.Function;
 public class MoveHereCMD implements Subcommand {
 
     public static boolean setLocation(Player player, Hologram hologram, Location location, boolean applyRotation) {
+        return setLocation((CommandSender) player, hologram, location, applyRotation);
+    }
+
+    public static boolean setLocation(CommandSender player, Hologram hologram, Location location, boolean applyRotation) {
 
         if (!(player.hasPermission("fancyholograms.hologram.edit.move_here"))) {
             MessageHelper.error(player, "You don't have the required permission to move a hologram");

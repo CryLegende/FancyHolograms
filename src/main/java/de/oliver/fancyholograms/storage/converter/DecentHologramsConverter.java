@@ -1,30 +1,34 @@
 package de.oliver.fancyholograms.storage.converter;
 
+import de.oliver.fancyholograms.FancyHolograms;
 import de.oliver.fancyholograms.api.data.HologramData;
-import de.oliver.fancyholograms.api.data.ItemHologramData;
 import de.oliver.fancyholograms.api.data.TextHologramData;
+import de.oliver.fancyholograms.api.data.property.HologramPage;
+import de.oliver.fancyholograms.commands.hologram.CreateCMD;
 import de.oliver.fancylib.MessageHelper;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.World;
-import org.bukkit.configuration.file.FileConfiguration;
 import org.bukkit.configuration.file.YamlConfiguration;
-import org.bukkit.entity.Display;
-import org.bukkit.inventory.ItemStack;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
-import org.joml.Vector3f;
 
 import java.io.File;
 import java.util.*;
 
+/**
+ * SkyHand: converts a DecentHolograms hologram with everything it shows: every page, the first-line icon of each page,
+ * left and right click actions (page changes and commands), at the same place. DecentHolograms hangs its lines down
+ * from its location with a free height per line; a text display stands on its bottom with one line every 0.25 block:
+ * the location becomes the bottom of page 1 so the first line keeps its height, and a gap clearly wider than the usual
+ * one between two lines becomes an empty line. New holograms get the style of new_holograms in config.yml.
+ */
 public class DecentHologramsConverter extends HologramConverter {
-    private static final float VANILLA_PIXEL_BLOCK_SIZE = 0.0625f;
-    private static final float TEXT_DISPLAY_PIXEL = VANILLA_PIXEL_BLOCK_SIZE / 3;
-    private static final float TEXT_DISPLAY_LINE_HEIGHT = TEXT_DISPLAY_PIXEL * 14;
-    private static final String PROCESS_ICONS_FLAG = "--processIcons";
-    private static final String ICON_PREFIX = "#ICON: ";
+
+    private static final String ICON_PREFIX = "#ICON:";
+    private static final String FILE_PREFIX = "hologram_";
+    private static final double LINE = 0.25;
     private static final File DECENT_HOLOGRAMS_DATA = new File("./plugins/DecentHolograms/holograms/");
 
     @Override
@@ -39,218 +43,259 @@ public class DecentHologramsConverter extends HologramConverter {
 
     @Override
     public @NotNull List<HologramData> convertHolograms(@NotNull HologramConversionSession spec) {
-        boolean processIcons = Arrays.stream(spec.getAdditionalArguments()).anyMatch((arg) -> arg.equalsIgnoreCase(PROCESS_ICONS_FLAG));
-
-        if (processIcons) {
-            MessageHelper.warning(
-                spec.getInvoker(),
-                "--processIcons argument is experimental and may produce unexpected results."
-            );
-        } else {
-            MessageHelper.info(
-                spec.getInvoker(),
-                "Any lines containing an #ICON will be removed. You may run with --processIcons to attempt conversion, but this is experimental."
-            );
-        }
-
-        final List<String> targetHolograms = getConvertableHolograms()
-            .stream()
-            .filter((id) -> spec.getTarget().matches(id))
-            .toList();
-
-        if (targetHolograms.isEmpty()) {
+        final List<String> targets = getConvertableHolograms().stream().filter(id -> spec.getTarget().matches(id)).toList();
+        if (targets.isEmpty()) {
             throw new RuntimeException("The provided target matches no holograms.");
         }
 
-        ArrayList<HologramData> converted = new ArrayList<>();
-
-        for (final String id : targetHolograms) {
-            final List<HologramData> results = convert(id, processIcons);
-
-            if (results.isEmpty()) {
-                spec.logUnsuccessfulConversion(id, "Unable to convert this hologram, there is no convertable content.");
-            } else {
-                spec.logSuccessfulConversion(id, results);
+        final List<HologramData> converted = new ArrayList<>();
+        for (String name : targets) {
+            final List<String> warnings = new ArrayList<>();
+            final HologramData result;
+            try {
+                result = convert(name, warnings);
+            } catch (RuntimeException e) {
+                spec.logUnsuccessfulConversion(name, e.getMessage());
+                continue;
             }
-
-            converted.addAll(results);
+            for (String warning : warnings) {
+                MessageHelper.warning(spec.getInvoker(), name + ": " + warning);
+            }
+            spec.logSuccessfulConversion(name, result);
+            converted.add(result);
         }
-
         return converted;
     }
 
+    /**
+     * Names as /dh shows them: the file name without .yml and without the "hologram_" prefix DecentHolograms removes.
+     */
     @Override
     public @NotNull List<String> getConvertableHolograms() {
-        final File[] files = DECENT_HOLOGRAMS_DATA.listFiles();
-
-        if (files == null || files.length == 0) {
-            return Collections.emptyList();
+        final File[] files = DECENT_HOLOGRAMS_DATA.listFiles((dir, file) -> file.endsWith(".yml"));
+        if (files == null) {
+            return List.of();
         }
-
-        return Arrays.stream(files)
-            .map((file) -> file.getName().replace(".yml", ""))
-            .toList();
+        final List<String> names = new ArrayList<>();
+        for (File file : files) {
+            String name = file.getName().substring(0, file.getName().length() - 4);
+            names.add(name.toLowerCase(Locale.ROOT).startsWith(FILE_PREFIX) && name.length() > FILE_PREFIX.length()
+                    ? name.substring(FILE_PREFIX.length()) : name);
+        }
+        names.sort(String.CASE_INSENSITIVE_ORDER);
+        return names;
     }
 
-    private @NotNull List<HologramData> convert(@NotNull String hologramId, boolean processIcons) {
-        final File file = DECENT_HOLOGRAMS_DATA.toPath()
-            .resolve(hologramId.endsWith(".yml") ? hologramId : hologramId + ".yml")
-            .toFile();
+    private static @NotNull File file(String name) {
+        File file = new File(DECENT_HOLOGRAMS_DATA, FILE_PREFIX + name + ".yml");
+        return file.isFile() ? file : new File(DECENT_HOLOGRAMS_DATA, name + ".yml");
+    }
 
-        if (!file.exists() || !file.canRead()) {
+    private record Line(String text, double height) {
+    }
+
+    private record Page(List<String> lines, String icon, double iconHeight, List<String> left, List<String> right, double height) {
+    }
+
+    private @NotNull HologramData convert(@NotNull String name, @NotNull List<String> warnings) {
+        final File file = file(name);
+        if (!file.isFile() || !file.canRead()) {
             throw new RuntimeException("File does not exist or is not readable.");
         }
+        final YamlConfiguration yaml = YamlConfiguration.loadConfiguration(file);
+        final String[] split = Objects.requireNonNull(yaml.getString("location"), "No location").split(":");
+        if (split.length < 4) {
+            throw new RuntimeException("Invalid location");
+        }
+        final World world = Bukkit.getWorld(split[0]);
+        if (world == null) {
+            throw new RuntimeException("World " + split[0] + " does not exist");
+        }
+        final double x = Double.parseDouble(split[1]);
+        double top = Double.parseDouble(split[2]);
+        final double z = Double.parseDouble(split[3]);
 
-        FileConfiguration data = YamlConfiguration.loadConfiguration(file);
-        Objects.requireNonNull(data, "No data could be read from the DecentHolograms file!");
+        final List<String> flags = upper(yaml.getStringList("flags"));
+        final boolean noPlaceholders = flags.contains("DISABLE_PLACEHOLDERS");
+        final boolean noUpdates = flags.contains("DISABLE_UPDATING");
+        boolean placeholders = false;
 
-        final Location location = parseLocation(data.getString("location"));
-        final double displayRange = data.getDouble("display-range");
-        final int updateInterval = data.getInt("update-interval");
-
-        // TODO handle exceptions here
-        final Object firstPage = data.getMapList("pages")
-            .stream()
-            .findFirst()
-            .orElseThrow(() -> new RuntimeException(String.format("There are no pages for %s!", hologramId)))
-            .get("lines");
-
-        Objects.requireNonNull(firstPage, String.format("There is no first page for %s!", hologramId));
-
-        final List<Map<String, ?>> firstPageSections;
-
-        try {
-            firstPageSections = (List<Map<String, ?>>) firstPage;
-        } catch (ClassCastException ignored) {
-            throw new RuntimeException(String.format("The first page for %s is invalid!", hologramId));
+        final List<Page> pages = new ArrayList<>();
+        int number = 0;
+        for (Map<?, ?> page : yaml.getMapList("pages")) {
+            number++;
+            final List<Line> lines = new ArrayList<>();
+            String icon = null;
+            double iconHeight = 0;
+            double height = 0;
+            boolean first = true;
+            if (page.get("lines") instanceof List<?> raw) {
+                for (Object o : raw) {
+                    if (!(o instanceof Map<?, ?> line)) {
+                        continue;
+                    }
+                    String content = line.get("content") == null ? "" : line.get("content").toString();
+                    double h = line.get("height") instanceof Number n ? n.doubleValue() : 0.3;
+                    height += h;
+                    if (content.startsWith(ICON_PREFIX)) {
+                        Material material = Material.matchMaterial(content.substring(ICON_PREFIX.length()).trim().split("[ {]")[0]);
+                        if (first && material != null && material.isItem()) {
+                            icon = material.name();
+                            iconHeight = h;
+                        } else {
+                            warnings.add("page " + number + ": icon '" + content + "' left out");
+                        }
+                        first = false;
+                        continue;
+                    }
+                    first = false;
+                    if (content.startsWith("#")) {
+                        warnings.add("page " + number + ": line '" + content + "' left out");
+                        lines.add(new Line("", h));
+                        continue;
+                    }
+                    List<String> lineFlags = line.get("flags") instanceof List<?> l ? upper(l.stream().map(String::valueOf).toList()) : List.of();
+                    if (content.indexOf('%') >= 0 && !lineFlags.contains("DISABLE_PLACEHOLDERS")) {
+                        placeholders = true;
+                    }
+                    lines.add(new Line(colorCycle(content), h));
+                }
+            }
+            pages.add(new Page(layout(lines), icon, iconHeight, actions(name, number, page.get("actions"), "LEFT", warnings),
+                    actions(name, number, page.get("actions"), "RIGHT", warnings), height));
+        }
+        if (pages.isEmpty()) {
+            throw new RuntimeException("There are no pages");
         }
 
-        List<String> lines = firstPageSections
-            .stream()
-            .map((line) -> (String) line.get("content"))
-            .toList();
-
-        if (!processIcons) {
-            lines = lines.stream()
-                .map((line) -> line.startsWith(ICON_PREFIX) ? "" : line)
-                .toList();
+        final Page first = pages.getFirst();
+        if (yaml.getBoolean("down-origin", false)) {
+            top += first.height(); // DecentHolograms put the bottom of the hologram at its location
         }
+        final double iconSpace = first.icon() != null ? FancyHolograms.get().getFhConfiguration().getPagesIconHeight() : 0;
+        final double bottom = top - iconSpace - LINE * first.lines().size() + 0.025;
 
-        final TextHologramData hologram = new TextHologramData(hologramId, location);
-
-        hologram.setText(lines);
-        hologram.setTextShadow(true);
-        hologram.setTextUpdateInterval(updateInterval);
-        hologram.setVisibilityDistance((int) displayRange);
-        hologram.setBillboard(Display.Billboard.VERTICAL);
-        hologram.setPersistent(true);
-
-        List<HologramData> results = new ArrayList<>();
-        if (processIcons) {
-            results.addAll(convertSplitLines(hologram, firstPageSections));
-        } else {
-            results.add(hologram);
+        final TextHologramData data = new TextHologramData(name, new Location(world, x, bottom, z, (float) yaml.getDouble("facing", 0), 0f));
+        CreateCMD.applyNewHologramStyle(data);
+        data.setText(first.lines().isEmpty() ? List.of("") : first.lines());
+        data.setClickLeft(first.left());
+        data.setClickRight(first.right());
+        data.setIcon(first.icon());
+        final List<HologramPage> extra = new ArrayList<>();
+        for (Page page : pages.subList(1, pages.size())) {
+            extra.add(new HologramPage(page.lines(), page.left(), page.right(), page.icon()));
         }
-
-        return results;
+        data.setPages(extra);
+        if (yaml.contains("display-range")) {
+            data.setVisibilityDistance(Math.max(1, (int) Math.round(yaml.getDouble("display-range"))));
+        }
+        // DecentHolograms counts in ticks
+        final int interval = yaml.getInt("update-interval", 20);
+        data.setTextUpdateInterval(placeholders && !noPlaceholders && !noUpdates ? Math.max(50, interval * 50) : -1);
+        data.setPersistent(true);
+        return data;
     }
 
     /**
-     * Attempts to convert #ICON prefixed lines into item displays.
-     * <p>
-     * This is done off some arbitrary values I found when testing
-     * on another project, and might not be 100% accurate. However,
-     * it should be enough to give users an idea of what it would look
-     * like.
-     *
-     * @author MattMX
-     * @param base The root hologram (background)
-     * @param lines lines from the DecentHolograms hologram's first page.
-     * @return A list of created [HologramData] children.
+     * Lines at the fixed pitch of a text display from lines with free heights. Empty lines only count by their
+     * height. The usual gap is the low median of the gaps between two written lines; a gap at least half a line wider
+     * adds one empty line per extra line.
      */
-    private @NotNull List<HologramData> convertSplitLines(@NotNull TextHologramData base, @NotNull List<Map<String, ?>> lines) {
-        final List<HologramData> stack = new ArrayList<>();
-        final List<String> finalBaseLines = new ArrayList<>();
-        stack.add(base);
-
-        int subTypes = 0;
-        float currentYOffset = 0f;
-
-        // Track total height of hologram apx (hologram y is inverted)
-        float totalHeight = 0f;
-
-        for (final Map<String, ?> entry : lines) {
-            final Object contentEntry = entry.get("content");
-            // TODO add height
-
-            if (!(contentEntry instanceof String line)) continue;
-
-            if (line.startsWith(ICON_PREFIX)) {
-                final String materialTypeString = line.replace(ICON_PREFIX, "");
-                final Material material = Material.valueOf(materialTypeString);
-
-                final String formattedId = String.format("%s_icon_%s", base.getName(), subTypes++);
-                final ItemHologramData data = new ItemHologramData(formattedId, base.getLocation());
-
-                data.setItemStack(new ItemStack(material));
-                data.setBillboard(Display.Billboard.VERTICAL);
-                data.setScale(new Vector3f(0.45f, 0.45f, 0.45f));
-                data.setTranslation(new Vector3f(0f, currentYOffset, 0f));
-                data.setVisibilityDistance(base.getVisibilityDistance());
-                data.setPersistent(true);
-
-                float h = TEXT_DISPLAY_LINE_HEIGHT + 0.12f;
-
-                currentYOffset += h;
-                totalHeight += h;
-
-                // Empty space for text
-                // TODO find average item height for now 0.12f seems ok when scale is 0.45f
-                finalBaseLines.addAll(List.of("&r", "&r"));
-                stack.add(data);
-            } else {
-                // Empty line
-                finalBaseLines.add(line);
-                float h = TEXT_DISPLAY_LINE_HEIGHT;
-
-                currentYOffset += h;
-                totalHeight += h;
+    static List<String> layout(List<Line> lines) {
+        final List<String> texts = new ArrayList<>();
+        final List<Double> tops = new ArrayList<>();
+        double d = 0;
+        for (Line line : lines) {
+            if (!line.text().isEmpty()) {
+                texts.add(line.text());
+                tops.add(d);
             }
+            d += line.height();
         }
-
-        base.setText(finalBaseLines);
-
-        // Now invert their y offset
-        for (@NotNull HologramData holo : stack) {
-            if (holo instanceof ItemHologramData itemHolo) {
-                itemHolo.setTranslation(
-                    new Vector3f(
-                        itemHolo.getTranslation().x,
-                        totalHeight - itemHolo.getTranslation().y - 0.25f,
-                        itemHolo.getTranslation().z
-                    )
-                );
+        if (texts.isEmpty()) {
+            return List.of();
+        }
+        final List<Double> gaps = new ArrayList<>();
+        for (int i = 1; i < tops.size(); i++) {
+            gaps.add(tops.get(i) - tops.get(i - 1));
+        }
+        double usual = LINE;
+        if (!gaps.isEmpty()) {
+            List<Double> sorted = new ArrayList<>(gaps);
+            sorted.sort(Double::compare);
+            usual = sorted.get((sorted.size() - 1) / 2);
+        }
+        // DecentHolograms reads each line on its own; here the text is read as one block and a colour would run over
+        // into the next line: every line starts again from plain white
+        final List<String> out = new ArrayList<>();
+        out.add("&r" + texts.getFirst());
+        for (int i = 1; i < texts.size(); i++) {
+            long empty = Math.round((gaps.get(i - 1) - usual) / LINE);
+            for (long k = 0; k < empty; k++) {
+                out.add("&r");
             }
+            out.add("&r" + texts.get(i));
         }
-
-        return stack;
+        return out;
     }
 
-    private @NotNull Location parseLocation(@Nullable String location) {
-        Objects.requireNonNull(location, "Location cannot be empty!");
-
-        final String[] split = location.split(":");
-
-        if (split.length != 4) {
-            throw new IllegalStateException(String.format("Location in %s didn't have 4 arguments (split by :)", location));
+    private static List<String> actions(String name, int number, Object section, String type, List<String> warnings) {
+        final List<String> out = new ArrayList<>();
+        if (!(section instanceof Map<?, ?> map) || !(map.get(type) instanceof List<?> list)) {
+            return out;
         }
+        for (Object o : list) {
+            String raw = String.valueOf(o).trim();
+            String action = action(name, raw);
+            if (action == null) {
+                warnings.add("page " + number + ": action '" + raw + "' left out");
+            } else {
+                out.add(action);
+            }
+        }
+        return out;
+    }
 
-        World world = Objects.requireNonNull(Bukkit.getWorld(split[0]), String.format("World does not exist for location %s", location));
+    /**
+     * A DecentHolograms action in our words; null when there is no equivalent (a page of another hologram, sounds...).
+     */
+    static @Nullable String action(String name, String raw) {
+        final int colon = raw.indexOf(':');
+        final String type = (colon < 0 ? raw : raw.substring(0, colon)).trim().toUpperCase(Locale.ROOT);
+        final String data = colon < 0 ? "" : raw.substring(colon + 1).trim();
+        return switch (type) {
+            case "NEXT_PAGE", "PREV_PAGE" -> !data.isEmpty() && !self(name, data) ? null : type.equals("NEXT_PAGE") ? "next_page" : "previous_page";
+            case "PAGE" -> {
+                String[] parts = data.split(":");
+                if (parts.length == 2 && !self(name, parts[0])) {
+                    yield null;
+                }
+                yield "page " + parts[parts.length - 1].trim();
+            }
+            case "COMMAND" -> "player_command " + data.replace("%player_name%", "{player}");
+            case "CONSOLE" -> "console_command " + data.replace("%player_name%", "{player}");
+            default -> null;
+        };
+    }
 
-        double x = Double.parseDouble(split[1]);
-        double y = Double.parseDouble(split[2]);
-        double z = Double.parseDouble(split[3]);
+    private static boolean self(String name, String target) {
+        return target.equals(name) || target.equals(FILE_PREFIX + name);
+    }
 
-        return new Location(world, x, y, z);
+    /**
+     * DecentHolograms' &u (the text cycles through colours) becomes a random colour among the same six, read again at
+     * every text refresh, when the RandomColor placeholder expansion is installed; otherwise it is dropped.
+     */
+    private static String colorCycle(String line) {
+        if (!line.contains("&u")) {
+            return line;
+        }
+        boolean randomColor = Bukkit.getPluginManager().isPluginEnabled("PlaceholderAPI")
+                && me.clip.placeholderapi.PlaceholderAPIPlugin.getInstance().getLocalExpansionManager().getExpansion("randomcolor") != null;
+        return line.replace("&u", randomColor ? "%randomcolor_selected_c,6,e,a,b,d%" : "");
+    }
+
+    private static List<String> upper(List<String> list) {
+        return list.stream().map(s -> s.toUpperCase(Locale.ROOT)).toList();
     }
 }
