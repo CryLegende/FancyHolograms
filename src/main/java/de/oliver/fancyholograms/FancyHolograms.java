@@ -175,11 +175,17 @@ public final class FancyHolograms extends JavaPlugin implements FancyHologramsPl
 
         FHConversionRegistry.registerBuiltInConverters();
 
+        // SkyHand: click boxes and icons of paged holograms
+        if (!de.oliver.fancyholograms.pages.Pages.install()) {
+            fancyLogger.warn("packetevents is missing: paged holograms show their pages but cannot be clicked");
+        }
+
         fancyLogger.info("Successfully enabled FancyHolograms version %s".formatted(getDescription().getVersion()));
     }
 
     @Override
     public void onDisable() {
+        de.oliver.fancyholograms.pages.Pages.close();
         hologramsManager.saveHolograms();
         hologramThread.shutdown();
         fileStorageExecutor.shutdown();
@@ -214,6 +220,13 @@ public final class FancyHolograms extends JavaPlugin implements FancyHologramsPl
     @Override
     public HologramManager getHologramManager() {
         return Objects.requireNonNull(this.hologramsManager, "plugin is not initialized");
+    }
+
+    /**
+     * @return the configuration with the SkyHand options (new hologram style, pages)
+     */
+    public FancyHologramsConfiguration getFhConfiguration() {
+        return (FancyHologramsConfiguration) getHologramConfiguration();
     }
 
     @Override

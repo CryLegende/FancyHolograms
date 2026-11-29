@@ -1,5 +1,6 @@
 package de.oliver.fancyholograms.api.data;
 
+import de.oliver.fancyholograms.api.data.property.HologramPage;
 import de.oliver.fancyholograms.api.hologram.Hologram;
 import de.oliver.fancyholograms.api.hologram.HologramType;
 import net.kyori.adventure.text.format.NamedTextColor;
@@ -11,6 +12,7 @@ import org.bukkit.entity.TextDisplay;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
 
 public class TextHologramData extends DisplayHologramData {
@@ -26,6 +28,11 @@ public class TextHologramData extends DisplayHologramData {
     private boolean textShadow = DEFAULT_TEXT_SHADOW_STATE;
     private boolean seeThrough = DEFAULT_SEE_THROUGH;
     private int textUpdateInterval = DEFAULT_TEXT_UPDATE_INTERVAL;
+    // SkyHand: page 1 (the text above) can be clicked and have an icon; pages 2+ are in "pages"
+    private List<String> clickLeft = new ArrayList<>();
+    private List<String> clickRight = new ArrayList<>();
+    private String icon;
+    private List<HologramPage> pages = new ArrayList<>();
 
     /**
      * @param name     Name of hologram
@@ -125,6 +132,108 @@ public class TextHologramData extends DisplayHologramData {
         return this;
     }
 
+    /**
+     * @return actions run when a player left-clicks page 1
+     */
+    public List<String> getClickLeft() {
+        return clickLeft;
+    }
+
+    public TextHologramData setClickLeft(List<String> clickLeft) {
+        if (!Objects.equals(this.clickLeft, clickLeft)) {
+            this.clickLeft = new ArrayList<>(clickLeft);
+            setHasChanges(true);
+        }
+        return this;
+    }
+
+    /**
+     * @return actions run when a player right-clicks page 1
+     */
+    public List<String> getClickRight() {
+        return clickRight;
+    }
+
+    public TextHologramData setClickRight(List<String> clickRight) {
+        if (!Objects.equals(this.clickRight, clickRight)) {
+            this.clickRight = new ArrayList<>(clickRight);
+            setHasChanges(true);
+        }
+        return this;
+    }
+
+    /**
+     * @return item shown above the text of page 1 (a material name), or null
+     */
+    public String getIcon() {
+        return icon;
+    }
+
+    public TextHologramData setIcon(String icon) {
+        String value = icon == null || icon.isBlank() ? null : icon;
+        if (!Objects.equals(this.icon, value)) {
+            this.icon = value;
+            setHasChanges(true);
+        }
+        return this;
+    }
+
+    /**
+     * @return the pages after page 1 (empty for a hologram with one page)
+     */
+    public List<HologramPage> getPages() {
+        return pages;
+    }
+
+    public TextHologramData setPages(List<HologramPage> pages) {
+        if (!Objects.equals(this.pages, pages)) {
+            this.pages = new ArrayList<>(pages);
+            setHasChanges(true);
+        }
+        return this;
+    }
+
+    /**
+     * @return number of pages, page 1 included
+     */
+    public int getPageCount() {
+        return 1 + pages.size();
+    }
+
+    /**
+     * @param page 0 for page 1
+     */
+    public List<String> getPageText(int page) {
+        return page <= 0 || page > pages.size() ? text : pages.get(page - 1).getText();
+    }
+
+    public List<String> getPageClickLeft(int page) {
+        return page <= 0 || page > pages.size() ? clickLeft : pages.get(page - 1).getClickLeft();
+    }
+
+    public List<String> getPageClickRight(int page) {
+        return page <= 0 || page > pages.size() ? clickRight : pages.get(page - 1).getClickRight();
+    }
+
+    public String getPageIcon(int page) {
+        return page <= 0 || page > pages.size() ? icon : pages.get(page - 1).getIcon();
+    }
+
+    /**
+     * @return true if a page has click actions or an icon: such a hologram gets a click box and icons
+     */
+    public boolean hasInteractivePages() {
+        if (!clickLeft.isEmpty() || !clickRight.isEmpty() || icon != null) {
+            return true;
+        }
+        for (HologramPage page : pages) {
+            if (!page.getClickLeft().isEmpty() || !page.getClickRight().isEmpty() || page.getIcon() != null) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     @Override
     public boolean read(ConfigurationSection section, String name) {
         super.read(section, name);
@@ -132,6 +241,14 @@ public class TextHologramData extends DisplayHologramData {
         if (text.isEmpty()) {
             text = List.of("Could not load hologram text");
             //TODO: maybe return false here?
+        }
+
+        clickLeft = new ArrayList<>(section.getStringList("click_left"));
+        clickRight = new ArrayList<>(section.getStringList("click_right"));
+        icon = section.getString("icon", null);
+        pages = new ArrayList<>();
+        for (Map<?, ?> page : section.getMapList("pages")) {
+            pages.add(HologramPage.fromMap(page));
         }
 
         textShadow = section.getBoolean("text_shadow", DEFAULT_TEXT_SHADOW_STATE);
@@ -170,6 +287,10 @@ public class TextHologramData extends DisplayHologramData {
         section.set("see_through", seeThrough);
         section.set("text_alignment", textAlignment.name().toLowerCase(Locale.ROOT));
         section.set("update_text_interval", textUpdateInterval);
+        section.set("click_left", clickLeft.isEmpty() ? null : clickLeft);
+        section.set("click_right", clickRight.isEmpty() ? null : clickRight);
+        section.set("icon", icon);
+        section.set("pages", pages.isEmpty() ? null : pages.stream().map(HologramPage::toMap).toList());
 
         final String color;
         if (background == null) {
@@ -196,6 +317,10 @@ public class TextHologramData extends DisplayHologramData {
                 .setTextShadow(this.hasTextShadow())
                 .setSeeThrough(this.isSeeThrough())
                 .setTextUpdateInterval(this.getTextUpdateInterval())
+                .setClickLeft(this.getClickLeft())
+                .setClickRight(this.getClickRight())
+                .setIcon(this.getIcon())
+                .setPages(this.getPages().stream().map(HologramPage::copy).toList())
                 .setScale(this.getScale())
                 .setShadowRadius(this.getShadowRadius())
                 .setShadowStrength(this.getShadowStrength())

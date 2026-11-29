@@ -4,16 +4,30 @@ import de.oliver.fancyholograms.api.data.*;
 import de.oliver.fancyholograms.api.events.HologramHideEvent;
 import de.oliver.fancyholograms.api.events.HologramShowEvent;
 import de.oliver.fancyholograms.api.hologram.Hologram;
+import de.oliver.fancyholograms.api.hologram.HologramPages;
+import de.oliver.fancyholograms.pages.PageGeometry;
+import de.oliver.fancyholograms.pages.Pages;
 import de.oliver.fancysitula.api.entities.*;
+import de.oliver.fancysitula.api.packets.FS_ClientboundSetEntityDataPacket;
+import de.oliver.fancysitula.api.utils.entityData.FS_TextDisplayData;
 import de.oliver.fancysitula.factories.FancySitula;
+import net.kyori.adventure.text.Component;
 import org.bukkit.entity.Player;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Quaternionf;
+import org.joml.Vector3f;
+
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 
 public final class HologramImpl extends Hologram {
 
     private FS_Display fsDisplay;
+    // SkyHand: the text last sent to each viewer, so a placeholder refresh only sends what changed
+    private final Map<UUID, Component> sentText = new ConcurrentHashMap<>();
 
     public HologramImpl(@NotNull final HologramData data) {
         super(data);
@@ -154,6 +168,8 @@ public final class HologramImpl extends Hologram {
 //        }
 
         FS_RealPlayer fsPlayer = new FS_RealPlayer(player);
+        // the player's own text (placeholders, page) goes with the spawn: no flash of someone else's text
+        applyPlayerView(player);
         FancySitula.ENTITY_FACTORY.spawnEntityFor(fsPlayer, fsDisplay);
 
         this.viewers.add(player.getUniqueId());
@@ -174,8 +190,10 @@ public final class HologramImpl extends Hologram {
 
         FS_RealPlayer fsPlayer = new FS_RealPlayer(player);
         FancySitula.ENTITY_FACTORY.despawnEntityFor(fsPlayer, fsDisplay);
+        Pages.layer().hide(player, this);
 
         this.viewers.remove(player.getUniqueId());
+        this.sentText.remove(player.getUniqueId());
         return true;
     }
 
@@ -203,11 +221,50 @@ public final class HologramImpl extends Hologram {
                 .send(fsPlayer);
 
 
-        if (fsDisplay instanceof FS_TextDisplay textDisplay) {
-            textDisplay.setText(getShownText(player));
-        }
+        applyPlayerView(player);
 
         FancySitula.ENTITY_FACTORY.setEntityDataFor(fsPlayer, fsDisplay);
+        Pages.layer().show(player, this);
+    }
+
+    @Override
+    protected void refreshText(@NotNull final Player player) {
+        if (!(fsDisplay instanceof FS_TextDisplay) || !isViewer(player)) {
+            return;
+        }
+
+        final Component text = getShownText(player);
+        if (text == null || text.equals(sentText.get(player.getUniqueId()))) {
+            return; // nothing changed for this player
+        }
+        sentText.put(player.getUniqueId(), text);
+
+        FancySitula.PACKET_FACTORY.createSetEntityDataPacket(fsDisplay.getId(),
+                List.of(new FS_ClientboundSetEntityDataPacket.EntityData(FS_TextDisplayData.TEXT, text))
+        ).send(new FS_RealPlayer(player));
+    }
+
+    /**
+     * Sets on the shared entity what this player must see: his text (placeholders, page), and for a paged hologram
+     * the shift that keeps every page at the top of page 1.
+     */
+    private void applyPlayerView(@NotNull final Player player) {
+        if (fsDisplay instanceof FS_TextDisplay textDisplay) {
+            final Component text = getShownText(player);
+            textDisplay.setText(text);
+            if (text != null) {
+                sentText.put(player.getUniqueId(), text);
+            }
+        }
+
+        if (data instanceof TextHologramData textData && data instanceof DisplayHologramData displayData) {
+            if (textData.getPageCount() > 1) {
+                final int page = Math.min(HologramPages.get(getName(), player.getUniqueId()), textData.getPageCount() - 1);
+                final Vector3f base = displayData.getTranslation();
+                final float shift = PageGeometry.of(textData, page, 0, 0, 0).textShiftY();
+                fsDisplay.setTranslation(new Vector3f(base.x, base.y + shift, base.z));
+            }
+        }
     }
 
 }

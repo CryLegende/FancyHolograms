@@ -166,6 +166,13 @@ public final class HologramCMD extends Command {
             return Collections.emptyList();
         }
 
+        // SkyHand: /holo edit [hologram] page|click|icon ...
+        if (args.length >= 4 && List.of("page", "click", "icon").contains(args[2].toLowerCase(Locale.ROOT))) {
+            final int last = args.length - 1;
+            return new PageCMD().tabcompletion(sender, hologram, args).stream()
+                    .filter(input -> input.toLowerCase(Locale.ROOT).startsWith(args[last].toLowerCase(Locale.ROOT))).toList();
+        }
+
         // /holo edit [hologram] [option] {tab:contextual}
         if (args.length == 4) {
             final var suggestions = switch (args[2].toLowerCase(Locale.ROOT)) {
@@ -305,6 +312,14 @@ public final class HologramCMD extends Command {
             }
             case "item" -> {
                 return new ItemCMD().run(player, hologram, args);
+            }
+            // SkyHand: pages, click actions and icons
+            case "page", "click", "icon" -> {
+                if (args.length < 4) {
+                    MessageHelper.error(player, "Wrong usage: /hologram edit " + hologram.getName() + " " + action + " ...");
+                    return false;
+                }
+                return new PageCMD().run(player, hologram, args);
             }
         }
 

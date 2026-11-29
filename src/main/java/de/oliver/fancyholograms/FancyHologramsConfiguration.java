@@ -29,6 +29,16 @@ public final class FancyHologramsConfiguration implements HologramConfiguration 
     private static final String CONFIG_HOLOGRAM_UPDATE_INTERVAL = "performance.hologram_update_interval_ms";
     private static final String CONFIG_REPORT_ERRORS_TO_SENTRY = "report_errors_to_sentry";
     private static final String CONFIG_VERSION = "config_version";
+    // SkyHand
+    private static final String CONFIG_NEW_BACKGROUND = "new_holograms.background";
+    private static final String CONFIG_NEW_TEXT_SHADOW = "new_holograms.text_shadow";
+    private static final String CONFIG_NEW_SEE_THROUGH = "new_holograms.see_through";
+    private static final String CONFIG_NEW_BILLBOARD = "new_holograms.billboard";
+    private static final String CONFIG_PAGES_CLICK_COOLDOWN = "pages.click_cooldown_ms";
+    private static final String CONFIG_PAGES_BOX_MIN = "pages.click_box_min_width";
+    private static final String CONFIG_PAGES_BOX_MAX = "pages.click_box_max_width";
+    private static final String CONFIG_PAGES_ICON_HEIGHT = "pages.icon_height";
+    private static final String CONFIG_PAGES_SOUND = "pages.page_sound";
     private static final Map<String, List<String>> CONFIG_COMMENTS = Map.ofEntries(
             Map.entry(CONFIG_VERSION, List.of("Config version, do not modify.")),
             Map.entry(CONFIG_AUTOSAVE_ENABLED, List.of("Whether autosave is enabled.")),
@@ -40,7 +50,16 @@ public final class FancyHologramsConfiguration implements HologramConfiguration 
             Map.entry(CONFIG_VISIBILITY_DISTANCE, List.of("The default visibility distance for holograms.")),
             Map.entry(CONFIG_REGISTER_COMMANDS, List.of("Whether the plugin should register its commands.")),
             Map.entry(CONFIG_UPDATE_VISIBILITY_INTERVAL, List.of("The interval at which hologram visibility is updated in ticks.")),
-            Map.entry(CONFIG_HOLOGRAM_UPDATE_INTERVAL, List.of("The interval at which text holograms refresh placeholder updates in milliseconds. Lower values are more responsive but use more CPU."))
+            Map.entry(CONFIG_HOLOGRAM_UPDATE_INTERVAL, List.of("The interval at which text holograms refresh placeholder updates in milliseconds. Lower values are more responsive but use more CPU.")),
+            Map.entry(CONFIG_NEW_BACKGROUND, List.of("Background of text holograms made by /hologram create and by conversions: transparent, default or #AARRGGBB.")),
+            Map.entry(CONFIG_NEW_TEXT_SHADOW, List.of("Text shadow of new text holograms.")),
+            Map.entry(CONFIG_NEW_SEE_THROUGH, List.of("Whether new text holograms are seen through blocks.")),
+            Map.entry(CONFIG_NEW_BILLBOARD, List.of("Billboard of new text holograms: vertical (stands and turns towards the player), center, horizontal or fixed.")),
+            Map.entry(CONFIG_PAGES_CLICK_COOLDOWN, List.of("Paged holograms: minimum time between two clicks of a player on the same hologram, in milliseconds.")),
+            Map.entry(CONFIG_PAGES_BOX_MIN, List.of("Paged holograms: the click box is as wide as the text, kept between these two widths in blocks.")),
+            Map.entry(CONFIG_PAGES_BOX_MAX, List.of("A wider box would catch the clicks of a player standing close to it.")),
+            Map.entry(CONFIG_PAGES_ICON_HEIGHT, List.of("Paged holograms: room taken above the text by a page icon, in blocks.")),
+            Map.entry(CONFIG_PAGES_SOUND, List.of("Paged holograms: sound played to the player when a page turns (a game sound key such as ui.button.click), empty for none."))
     );
     /**
      * Indicates whether autosave is enabled.
@@ -84,6 +103,15 @@ public final class FancyHologramsConfiguration implements HologramConfiguration 
      * The interval at which text holograms refresh dynamic text updates.
      */
     private int hologramUpdateInterval;
+    private String newBackground;
+    private boolean newTextShadow;
+    private boolean newSeeThrough;
+    private String newBillboard;
+    private int pagesClickCooldown;
+    private double pagesBoxMinWidth;
+    private double pagesBoxMaxWidth;
+    private double pagesIconHeight;
+    private String pagesSound;
 
     private void updateChecker(@NotNull FancyHolograms plugin, @NotNull FileConfiguration config) {
         final int latestVersion = 1;
@@ -153,6 +181,17 @@ public final class FancyHologramsConfiguration implements HologramConfiguration 
         updateVisibilityInterval = (int) ConfigHelper.getOrDefault(config, CONFIG_UPDATE_VISIBILITY_INTERVAL, 20);
         hologramUpdateInterval = Math.max(10, (int) ConfigHelper.getOrDefault(config, CONFIG_HOLOGRAM_UPDATE_INTERVAL, 200));
 
+        newBackground = String.valueOf(ConfigHelper.getOrDefault(config, CONFIG_NEW_BACKGROUND, "transparent"));
+        newTextShadow = (boolean) ConfigHelper.getOrDefault(config, CONFIG_NEW_TEXT_SHADOW, true);
+        newSeeThrough = (boolean) ConfigHelper.getOrDefault(config, CONFIG_NEW_SEE_THROUGH, false);
+        newBillboard = String.valueOf(ConfigHelper.getOrDefault(config, CONFIG_NEW_BILLBOARD, "vertical"));
+        pagesClickCooldown = ((Number) ConfigHelper.getOrDefault(config, CONFIG_PAGES_CLICK_COOLDOWN, 250)).intValue();
+        pagesBoxMinWidth = ((Number) ConfigHelper.getOrDefault(config, CONFIG_PAGES_BOX_MIN, 0.6)).doubleValue();
+        pagesBoxMaxWidth = Math.max(pagesBoxMinWidth, ((Number) ConfigHelper.getOrDefault(config, CONFIG_PAGES_BOX_MAX, 2.0)).doubleValue());
+        pagesIconHeight = ((Number) ConfigHelper.getOrDefault(config, CONFIG_PAGES_ICON_HEIGHT, 0.6)).doubleValue();
+        pagesSound = String.valueOf(ConfigHelper.getOrDefault(config, CONFIG_PAGES_SOUND, ""));
+        CONFIG_COMMENTS.forEach(config::setInlineComments);
+
         config.set(CONFIG_REPORT_ERRORS_TO_SENTRY, null);
     }
 
@@ -220,5 +259,41 @@ public final class FancyHologramsConfiguration implements HologramConfiguration 
     @Override
     public int getHologramUpdateInterval() {
         return hologramUpdateInterval;
+    }
+
+    public String getNewHologramBackground() {
+        return newBackground;
+    }
+
+    public boolean getNewHologramTextShadow() {
+        return newTextShadow;
+    }
+
+    public boolean getNewHologramSeeThrough() {
+        return newSeeThrough;
+    }
+
+    public String getNewHologramBillboard() {
+        return newBillboard;
+    }
+
+    public int getPagesClickCooldown() {
+        return pagesClickCooldown;
+    }
+
+    public double getPagesBoxMinWidth() {
+        return pagesBoxMinWidth;
+    }
+
+    public double getPagesBoxMaxWidth() {
+        return pagesBoxMaxWidth;
+    }
+
+    public double getPagesIconHeight() {
+        return pagesIconHeight;
+    }
+
+    public String getPagesSound() {
+        return pagesSound;
     }
 }

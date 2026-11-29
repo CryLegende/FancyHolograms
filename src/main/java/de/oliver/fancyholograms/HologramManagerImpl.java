@@ -113,6 +113,7 @@ public final class HologramManagerImpl implements HologramManager {
      * @return An optional containing the removed hologram, or empty if not found.
      */
     public @NotNull Optional<Hologram> removeHologram(@NotNull final String name) {
+        de.oliver.fancyholograms.api.hologram.HologramPages.forgetHologram(name);
         Optional<Hologram> optionalHologram = Optional.ofNullable(this.holograms.remove(name.toLowerCase(Locale.ROOT)));
 
         optionalHologram.ifPresent(hologram -> {
@@ -208,13 +209,8 @@ public final class HologramManagerImpl implements HologramManager {
         hologramThread.submit(() -> {
             this.loadHolograms();
 
-            hologramThread.scheduleAtFixedRate(() -> {
-                for (final Hologram hologram : this.plugin.getHologramsManager().getHolograms()) {
-                    for (final Player player : Bukkit.getOnlinePlayers()) {
-                        hologram.forceUpdateShownStateFor(player);
-                    }
-                }
-            }, 0, this.plugin.getHologramConfiguration().getUpdateVisibilityInterval() * 50L, TimeUnit.MILLISECONDS);
+            hologramThread.scheduleAtFixedRate(this::updateVisibility, 0,
+                    this.plugin.getHologramConfiguration().getUpdateVisibilityInterval() * 50L, TimeUnit.MILLISECONDS);
         });
 
         final var updateTimes = CacheBuilder.newBuilder()
@@ -258,12 +254,66 @@ public final class HologramManagerImpl implements HologramManager {
                     }
 
                     if (lastUpdate == null || time > (lastUpdate + interval)) {
-                        hologram.refreshForViewersInWorld();
+                        // SkyHand: only the text, and only to the viewers whose text changed
+                        hologram.refreshTextForViewersInWorld();
                         updateTimes.put(textData.getName(), time);
                     }
                 }
             }
         }, 50, this.plugin.getHologramConfiguration().getHologramUpdateInterval(), TimeUnit.MILLISECONDS);
+    }
+
+    /**
+     * SkyHand: one pass of the visibility check. Each player's position is read once per pass (not once per hologram),
+     * and a hologram is only looked at closely when something may change for this player: in his world and in range,
+     * or already shown to him. Same rules as {@link Hologram#forceUpdateShownStateFor(Player)}, which still does the
+     * showing and hiding.
+     */
+    private void updateVisibility() {
+        final var players = List.copyOf(Bukkit.getOnlinePlayers());
+        if (players.isEmpty()) {
+            return;
+        }
+        final int count = players.size();
+        final org.bukkit.World[] worlds = new org.bukkit.World[count];
+        final double[] xs = new double[count];
+        final double[] ys = new double[count];
+        final double[] zs = new double[count];
+        for (int i = 0; i < count; i++) {
+            final var location = players.get(i).getLocation();
+            worlds[i] = location.getWorld();
+            xs[i] = location.getX();
+            ys[i] = location.getY();
+            zs[i] = location.getZ();
+        }
+
+        for (final Hologram hologram : this.getHolograms()) {
+            final var location = hologram.getData().getLocation();
+            final var world = location.getWorld();
+            final double hx = location.getX();
+            final double hy = location.getY();
+            final double hz = location.getZ();
+            final double range = hologram.getData().getVisibilityDistance();
+            final double rangeSquared = range * range;
+            for (int i = 0; i < count; i++) {
+                final Player player = players.get(i);
+                final boolean shown = hologram.isViewer(player);
+                boolean inRange = false;
+                if (world != null && world == worlds[i]) {
+                    final double dx = xs[i] - hx;
+                    final double dy = ys[i] - hy;
+                    final double dz = zs[i] - hz;
+                    inRange = dx * dx + dy * dy + dz * dz <= rangeSquared;
+                }
+                if (!shown && !inRange) {
+                    continue; // nothing to show or hide
+                }
+                if (shown && inRange && hologram.meetsVisibilityConditions(player)) {
+                    continue; // stays shown
+                }
+                hologram.forceUpdateShownStateFor(player);
+            }
+        }
     }
 
     /**

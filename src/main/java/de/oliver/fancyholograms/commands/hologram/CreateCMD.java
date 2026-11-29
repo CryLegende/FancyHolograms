@@ -7,7 +7,11 @@ import de.oliver.fancyholograms.api.data.*;
 import de.oliver.fancyholograms.api.events.HologramCreateEvent;
 import de.oliver.fancyholograms.commands.Subcommand;
 import de.oliver.fancylib.MessageHelper;
+import com.google.common.primitives.Doubles;
 import org.bukkit.Bukkit;
+import org.bukkit.Color;
+import org.bukkit.Location;
+import org.bukkit.World;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Display;
 import org.bukkit.entity.Player;
@@ -31,10 +35,26 @@ public class CreateCMD implements Subcommand {
             return false;
         }
 
-        if (!(sender instanceof Player player)) {
-            MessageHelper.error(sender, "You must be a sender to use this command");
+        // SkyHand: from the console the position is given: create <type> <name> <world> <x> <y> <z> [yaw]
+        final Location location;
+        if (args.length >= 7) {
+            final World world = Bukkit.getWorld(args[3]);
+            final Double x = Doubles.tryParse(args[4]);
+            final Double y = Doubles.tryParse(args[5]);
+            final Double z = Doubles.tryParse(args[6]);
+            if (world == null || x == null || y == null || z == null) {
+                MessageHelper.error(sender, "Could not parse world and position");
+                return false;
+            }
+            final Double yaw = args.length >= 8 ? Doubles.tryParse(args[7]) : Double.valueOf(0);
+            location = new Location(world, x, y, z, yaw == null ? 0f : yaw.floatValue(), 0f);
+        } else if (sender instanceof Player p) {
+            location = p.getLocation();
+        } else {
+            MessageHelper.error(sender, "From the console: /hologram create <type> <name> <world> <x> <y> <z> [yaw]");
             return false;
         }
+        final CommandSender player = sender;
         if (args.length < 3) {
             MessageHelper.error(player, "Wrong usage: /hologram help");
             return false;
@@ -58,10 +78,10 @@ public class CreateCMD implements Subcommand {
             return false;
         }
 
-        DisplayHologramData displayData = getDisplayHologramData(player, type, name);
+        DisplayHologramData displayData = getDisplayHologramData(location, type, name);
 
         final var holo = FancyHolograms.get().getHologramsManager().create(displayData);
-        if (!new HologramCreateEvent(holo, player).callEvent()) {
+        if (sender instanceof Player creator && !new HologramCreateEvent(holo, creator).callEvent()) {
             MessageHelper.error(player, "Creating the hologram was cancelled");
             return false;
         }
@@ -77,20 +97,47 @@ public class CreateCMD implements Subcommand {
         return true;
     }
 
-    private static @Nullable DisplayHologramData getDisplayHologramData(Player player, HologramType type, String name) {
+    private static @Nullable DisplayHologramData getDisplayHologramData(Location location, HologramType type, String name) {
         DisplayHologramData displayData = null;
         switch (type) {
-            case TEXT -> displayData = new TextHologramData(name, player.getLocation());
+            case TEXT -> {
+                TextHologramData textData = new TextHologramData(name, location);
+                applyNewHologramStyle(textData);
+                displayData = textData;
+            }
             case ITEM -> {
-                displayData = new ItemHologramData(name, player.getLocation());
+                displayData = new ItemHologramData(name, location);
                 displayData.setBillboard(Display.Billboard.FIXED);
             }
             case BLOCK -> {
-                displayData = new BlockHologramData(name, player.getLocation());
+                displayData = new BlockHologramData(name, location);
                 displayData.setBillboard(Display.Billboard.FIXED);
             }
         }
         return displayData;
+    }
+
+    /**
+     * SkyHand: the look of new text holograms comes from config.yml (new_holograms).
+     */
+    public static void applyNewHologramStyle(TextHologramData data) {
+        var config = FancyHolograms.get().getFhConfiguration();
+        String background = config.getNewHologramBackground();
+        if (background.equalsIgnoreCase("transparent")) {
+            data.setBackground(Hologram.TRANSPARENT);
+        } else if (background.startsWith("#")) {
+            Color color = Color.fromARGB((int) Long.parseLong(background.substring(1), 16));
+            data.setBackground(background.length() == 7 ? color.setAlpha(255) : color);
+        } else {
+            data.setBackground(null);
+        }
+        data.setTextShadow(config.getNewHologramTextShadow());
+        data.setSeeThrough(config.getNewHologramSeeThrough());
+        try {
+            data.setBillboard(Display.Billboard.valueOf(config.getNewHologramBillboard().toUpperCase(java.util.Locale.ROOT)));
+        } catch (IllegalArgumentException ignored) {
+            data.setBillboard(Display.Billboard.VERTICAL);
+        }
     }
 
 }
