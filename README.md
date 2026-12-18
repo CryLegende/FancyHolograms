@@ -1,7 +1,7 @@
 # FancyHolograms (SkyHand)
 
-FancyHolograms 2.12.0 by FancyInnovations ([FancyPlugins](https://github.com/FancyInnovations/FancyPlugins),
-`plugins/fancyholograms-v2`, commit `28471b04`, MIT licence) with the changes SkyHand needs to run one hologram plugin
+FancyHolograms 2.12.0+200 by FancyInnovations ([FancyPlugins](https://github.com/FancyInnovations/FancyPlugins),
+`plugins/fancyholograms-v2`, commit `9e01eac8`, Minecraft 26.1 to 26.4, MIT licence) with the changes SkyHand needs to run one hologram plugin
 instead of three (DecentHolograms, FancyHolograms and SHHoloPages). Plugin name, package and API are unchanged: every
 plugin built against FancyHolograms 2.x keeps working (the API only gained methods).
 
