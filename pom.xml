@@ -12,7 +12,7 @@
     -->
     <groupId>de.oliver</groupId>
     <artifactId>FancyHolograms</artifactId>
-    <version>2.12.0-p2</version>
+    <version>2.12.0-p3</version>
     <packaging>jar</packaging>
 
     <name>FancyHolograms</name>

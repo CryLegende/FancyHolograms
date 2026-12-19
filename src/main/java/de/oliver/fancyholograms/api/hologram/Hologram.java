@@ -43,7 +43,9 @@ public abstract class Hologram {
     /**
      * Set of UUIDs of players to whom the hologram is currently shown.
      */
-    protected final @NotNull Set<UUID> viewers = new HashSet<>();
+    // SkyHand : ensemble concurrent, les joueurs entrent et sortent depuis plusieurs threads de région (DivineMC) ;
+    // un HashSet copié pendant un retrait jetait ConcurrentModificationException (getViewers au départ d'un joueur).
+    protected final @NotNull Set<UUID> viewers = java.util.concurrent.ConcurrentHashMap.newKeySet();
     private static final UUID NULL_PLAYER_KEY = new UUID(0L, 0L);
     private final Cache<UUID, Component> cachedTextPerPlayer = CacheBuilder.newBuilder()
             .expireAfterWrite(1, TimeUnit.SECONDS)
