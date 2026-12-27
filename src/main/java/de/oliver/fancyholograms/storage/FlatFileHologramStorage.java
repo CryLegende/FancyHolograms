@@ -11,18 +11,28 @@ import de.oliver.fancyholograms.api.hologram.Hologram;
 import de.oliver.fancyholograms.api.hologram.HologramType;
 import org.bukkit.Location;
 import org.bukkit.configuration.ConfigurationSection;
+import org.bukkit.configuration.InvalidConfigurationException;
+import org.bukkit.configuration.MemoryConfiguration;
 import org.bukkit.configuration.file.YamlConfiguration;
+import org.bukkit.inventory.ItemStack;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.io.File;
 import java.io.IOException;
+import java.util.AbstractMap;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.locks.ReadWriteLock;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
+import java.util.function.Consumer;
 
 public class FlatFileHologramStorage implements HologramStorage {
 
@@ -34,78 +44,41 @@ public class FlatFileHologramStorage implements HologramStorage {
         this.logger = logger;
     }
 
+    // SkyHand: the calling thread only takes down what the hologram writes; the file is read, changed and saved on the
+    // storage thread, one change after the other. Parsing it on the server thread froze the server for a tick.
+
     @Override
     public void saveBatch(Collection<Hologram> holograms, boolean override) {
-        lock.readLock().lock();
-
-        boolean success = false;
-        YamlConfiguration config = null;
-        try {
-            config = YamlConfiguration.loadConfiguration(HOLOGRAMS_CONFIG_FILE);
-
+        List<Written> written = holograms.stream().map(this::record).toList();
+        update(config -> {
             if (override) {
                 config.set("holograms", null);
             }
+            written.forEach(hologram -> writeHologram(config, hologram));
+        });
 
-            for (final var hologram : holograms) {
-                writeHologram(config, hologram);
-            }
-
-            success = true;
-        } finally {
-            lock.readLock().unlock();
-            if (success) {
-                saveConfig(config);
-            }
-        }
-
-        logger.debug("Saved " + holograms.size() + " holograms to file (override=" + override + ")");
+        logger.debug("Saving " + written.size() + " holograms to file (override=" + override + ")");
     }
 
     @Override
     public void save(Hologram hologram) {
-        lock.readLock().lock();
+        Written written = record(hologram);
+        update(config -> writeHologram(config, written));
 
-        boolean success = false;
-        YamlConfiguration config = null;
-        try {
-            config = YamlConfiguration.loadConfiguration(HOLOGRAMS_CONFIG_FILE);
-            writeHologram(config, hologram);
-
-            success = true;
-        } finally {
-            lock.readLock().unlock();
-            if (success) {
-                saveConfig(config);
-            }
-        }
-
-        logger.debug("Saved hologram " + hologram.getData().getName() + " to file");
+        logger.debug("Saving hologram " + written.name() + " to file");
     }
 
     @Override
     public void delete(Hologram hologram) {
-        lock.readLock().lock();
+        String name = hologram.getData().getName();
+        update(config -> config.set("holograms." + name, null));
 
-        boolean success = false;
-        YamlConfiguration config = null;
-        try {
-            config = YamlConfiguration.loadConfiguration(HOLOGRAMS_CONFIG_FILE);
-            config.set("holograms." + hologram.getData().getName(), null);
-
-            success = true;
-        } finally {
-            lock.readLock().unlock();
-            if (success) {
-                saveConfig(config);
-            }
-        }
-
-        logger.debug("Deleted hologram " + hologram.getData().getName() + " from file");
+        logger.debug("Deleting hologram " + name + " from file");
     }
 
     @Override
     public Collection<Hologram> loadAll() {
+        awaitWrites();
         List<Hologram> holograms = readHolograms(FlatFileHologramStorage.HOLOGRAMS_CONFIG_FILE, null);
         logger.debug("Loaded " + holograms.size() + " holograms from file");
         return holograms;
@@ -113,6 +86,7 @@ public class FlatFileHologramStorage implements HologramStorage {
 
     @Override
     public Collection<Hologram> loadAll(String world) {
+        awaitWrites();
         List<Hologram> holograms = readHolograms(FlatFileHologramStorage.HOLOGRAMS_CONFIG_FILE, world);
         logger.debug("Loaded " + holograms.size() + " holograms from file (world=" + world + ")");
         return holograms;
@@ -187,7 +161,14 @@ public class FlatFileHologramStorage implements HologramStorage {
         }
     }
 
-    private void writeHologram(YamlConfiguration config, Hologram hologram) {
+    private Written record(Hologram hologram) {
+        String name = hologram.getData().getName();
+        Recorder recorder = new Recorder();
+        hologram.getData().write(recorder, name);
+        return new Written(name, recorder.values);
+    }
+
+    private void writeHologram(YamlConfiguration config, Written hologram) {
         @NotNull ConfigurationSection section;
         if (!config.isConfigurationSection("holograms")) {
             section = config.createSection("holograms");
@@ -195,36 +176,63 @@ public class FlatFileHologramStorage implements HologramStorage {
             section = Objects.requireNonNull(config.getConfigurationSection("holograms"));
         }
 
-        String holoName = hologram.getData().getName();
-
-        ConfigurationSection holoSection = section.getConfigurationSection(holoName);
+        ConfigurationSection holoSection = section.getConfigurationSection(hologram.name());
         if (holoSection == null) {
-            holoSection = section.createSection(holoName);
+            holoSection = section.createSection(hologram.name());
         }
 
-        hologram.getData().write(holoSection, holoName);
-        logger.debug("Wrote hologram " + holoName + " to config");
+        for (Map.Entry<String, Object> value : hologram.values()) {
+            holoSection.set(value.getKey(), value.getValue());
+        }
+        logger.debug("Wrote hologram " + hologram.name() + " to config");
     }
 
-    private void saveConfig(YamlConfiguration config) {
-        config.set("version", 2);
-        config.setInlineComments("version", List.of("DO NOT CHANGE"));
-
+    private void update(Consumer<YamlConfiguration> change) {
         FancyHolograms.get().getFileStorageExecutor().execute(() -> {
             lock.writeLock().lock();
             try {
+                YamlConfiguration config = new YamlConfiguration();
+                if (HOLOGRAMS_CONFIG_FILE.exists()) {
+                    config.load(HOLOGRAMS_CONFIG_FILE);
+                }
+                change.accept(config);
+                config.set("version", 2);
+                config.setInlineComments("version", List.of("DO NOT CHANGE"));
                 config.save(HOLOGRAMS_CONFIG_FILE);
-            } catch (IOException e) {
+                logger.debug("Saved config to file");
+            } catch (IOException | InvalidConfigurationException | RuntimeException e) {
+                // An unreadable file is left as it is rather than written again without its holograms
+                logger.error("Could not save " + HOLOGRAMS_CONFIG_FILE + ": " + e.getMessage());
                 e.printStackTrace();
             } finally {
                 lock.writeLock().unlock();
             }
-
-            if (!FancyHolograms.canGet()) {
-                return;
-            }
-
-            logger.debug("Saved config to file");
         });
+    }
+
+    /** Waits for the changes asked before reading the file. */
+    private void awaitWrites() {
+        try {
+            FancyHolograms.get().getFileStorageExecutor().submit(() -> {
+            }).get(10, TimeUnit.SECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        } catch (ExecutionException | TimeoutException | RejectedExecutionException e) {
+            logger.warn("Reading holograms without waiting for the pending saves: " + e);
+        }
+    }
+
+    private record Written(String name, List<Map.Entry<String, Object>> values) {
+    }
+
+    /** Keeps what a hologram writes, nulls included, with copies of what may change afterwards. */
+    private static final class Recorder extends MemoryConfiguration {
+        private final List<Map.Entry<String, Object>> values = new ArrayList<>();
+
+        @Override
+        public void set(@NotNull String path, @Nullable Object value) {
+            Object kept = value instanceof List<?> list ? new ArrayList<>(list) : value instanceof ItemStack item ? item.clone() : value;
+            values.add(new AbstractMap.SimpleImmutableEntry<>(path, kept));
+        }
     }
 }

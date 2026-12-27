@@ -127,7 +127,7 @@ public final class HologramManagerImpl implements HologramManager {
                         }
                     }
 
-                    plugin.getHologramThread().submit(() -> plugin.getHologramStorage().delete(hologram));
+                    plugin.getHologramStorage().delete(hologram);
                 }
         );
 

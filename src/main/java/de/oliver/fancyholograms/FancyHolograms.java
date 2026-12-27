@@ -190,6 +190,14 @@ public final class FancyHolograms extends JavaPlugin implements FancyHologramsPl
         hologramsManager.saveHolograms();
         hologramThread.shutdown();
         fileStorageExecutor.shutdown();
+        try {
+            // SkyHand: the last save is read and written on that thread, a daemon one
+            if (!fileStorageExecutor.awaitTermination(10, TimeUnit.SECONDS)) {
+                fancyLogger.warn("The last hologram save did not finish in time");
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
         INSTANCE = null;
 
         fancyLogger.info("Successfully disabled FancyHolograms version %s".formatted(getDescription().getVersion()));
