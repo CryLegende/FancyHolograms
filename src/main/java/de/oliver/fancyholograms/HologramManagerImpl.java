@@ -128,6 +128,7 @@ public final class HologramManagerImpl implements HologramManager {
                     }
 
                     plugin.getHologramStorage().delete(hologram);
+                    plugin.getWalls().forget(hologram.getWallId()); // SkyHand
                 }
         );
 
@@ -214,9 +215,9 @@ public final class HologramManagerImpl implements HologramManager {
         hologramThread.submit(() -> {
             this.loadHolograms();
 
-            hologramThread.scheduleAtFixedRate(this::updateVisibility, 0,
+            hologramThread.scheduleAtFixedRate(() -> safely(this::updateVisibility), 0,
                     this.plugin.getHologramConfiguration().getUpdateVisibilityInterval() * 50L, TimeUnit.MILLISECONDS);
-            hologramThread.scheduleAtFixedRate(this::updateWalls, 0, 50L, TimeUnit.MILLISECONDS);
+            hologramThread.scheduleAtFixedRate(() -> safely(this::updateWalls), 0, 50L, TimeUnit.MILLISECONDS);
         });
 
         final var updateTimes = CacheBuilder.newBuilder()
@@ -322,6 +323,21 @@ public final class HologramManagerImpl implements HologramManager {
                     continue; // stays shown
                 }
                 hologram.forceUpdateShownStateFor(player);
+            }
+        }
+    }
+
+    private volatile long failedAt;
+
+    /** SkyHand: a task that throws is never run again, and what walls hide would stay so. Said once a minute at most. */
+    private void safely(final Runnable task) {
+        try {
+            task.run();
+        } catch (final RuntimeException e) {
+            final long now = System.currentTimeMillis();
+            if (now - failedAt > 60_000L) {
+                failedAt = now;
+                plugin.getPlugin().getLogger().log(java.util.logging.Level.WARNING, "Could not update who sees the holograms", e);
             }
         }
     }
