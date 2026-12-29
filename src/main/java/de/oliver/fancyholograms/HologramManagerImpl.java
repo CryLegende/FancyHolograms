@@ -216,6 +216,7 @@ public final class HologramManagerImpl implements HologramManager {
 
             hologramThread.scheduleAtFixedRate(this::updateVisibility, 0,
                     this.plugin.getHologramConfiguration().getUpdateVisibilityInterval() * 50L, TimeUnit.MILLISECONDS);
+            hologramThread.scheduleAtFixedRate(this::updateWalls, 0, 50L, TimeUnit.MILLISECONDS);
         });
 
         final var updateTimes = CacheBuilder.newBuilder()
@@ -235,6 +236,7 @@ public final class HologramManagerImpl implements HologramManager {
                     hologram.forceUpdate();
                     hologram.refreshForViewersInWorld();
                     data.setHasChanges(false);
+                    this.plugin.getWalls().forget(hologram.getWallId()); // it may be elsewhere, or larger
 
                     if (data instanceof TextHologramData) {
                         updateTimes.put(hologram.getData().getName(), time);
@@ -310,13 +312,36 @@ public final class HologramManagerImpl implements HologramManager {
                     final double dz = zs[i] - hz;
                     inRange = dx * dx + dy * dy + dz * dz <= rangeSquared;
                 }
+                if (!inRange) {
+                    this.plugin.getWalls().forget(player.getUniqueId(), hologram.getWallId());
+                }
                 if (!shown && !inRange) {
                     continue; // nothing to show or hide
                 }
-                if (shown && inRange && hologram.meetsVisibilityConditions(player)) {
+                if (shown && inRange && hologram.meetsVisibilityConditions(player) && hologram.isWithinVisibilityDistance(player)) {
                     continue; // stays shown
                 }
                 hologram.forceUpdateShownStateFor(player);
+            }
+        }
+    }
+
+    /**
+     * SkyHand: what walls just hid from a player, or are about to let him see. Twenty times a second: a hologram is there before he turns the
+     * corner.
+     */
+    private void updateWalls() {
+        for (final Player player : Bukkit.getOnlinePlayers()) {
+            final int[] changes = this.plugin.getWalls().changes(player);
+            if (changes.length == 0) {
+                continue;
+            }
+            for (final Hologram hologram : this.getHolograms()) {
+                for (final int id : changes) {
+                    if (id == hologram.getWallId()) {
+                        hologram.forceUpdateShownStateFor(player);
+                    }
+                }
             }
         }
     }

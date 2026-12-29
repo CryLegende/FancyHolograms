@@ -400,4 +400,12 @@ public final class FancyHolograms extends JavaPlugin implements FancyHologramsPl
     public FancyAnalyticsAPI getFancyAnalytics() {
         return fancyAnalytics;
     }
+
+    // SkyHand: what walls hide from each player
+    private final de.oliver.fancyholograms.util.Walls walls = new de.oliver.fancyholograms.util.Walls(this);
+
+    @Override
+    public de.oliver.fancyholograms.util.Walls getWalls() {
+        return walls;
+    }
 }

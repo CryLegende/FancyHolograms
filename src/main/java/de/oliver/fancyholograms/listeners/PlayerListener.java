@@ -45,6 +45,7 @@ public final class PlayerListener implements Listener {
             }
             de.oliver.fancyholograms.api.hologram.HologramPages.forgetPlayer(event.getPlayer().getUniqueId());
             de.oliver.fancyholograms.pages.PageActions.forget(event.getPlayer().getUniqueId());
+            plugin.getWalls().forget(event.getPlayer().getUniqueId());
         });
     }
 

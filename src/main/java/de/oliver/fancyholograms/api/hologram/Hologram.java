@@ -1,5 +1,8 @@
 package de.oliver.fancyholograms.api.hologram;
 
+import de.oliver.fancyholograms.api.data.DisplayHologramData;
+import java.util.concurrent.atomic.AtomicInteger;
+import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import com.google.common.cache.Cache;
 import com.google.common.cache.CacheBuilder;
 import de.oliver.fancyholograms.api.FancyHologramsPlugin;
@@ -319,8 +322,61 @@ public abstract class Hologram {
         int visibilityDistance = data.getVisibilityDistance();
         double distanceSquared = location.distanceSquared(player.getLocation());
 
-        return distanceSquared <= visibilityDistance * visibilityDistance;
+        return distanceSquared <= visibilityDistance * visibilityDistance && !isBehindWalls(player);
     }
+
+    // SkyHand start: a hologram walls hide from a player is not shown to him
+    private static final AtomicInteger NEXT_WALL_ID = new AtomicInteger();
+    private final int wallId = NEXT_WALL_ID.incrementAndGet();
+
+    /** The number the walls know it by. */
+    public final int getWallId() {
+        return wallId;
+    }
+
+    private boolean isBehindWalls(Player player) {
+        if (getData() instanceof TextHologramData textData && textData.isSeeThrough()) {
+            return false; // made to be read through blocks
+        }
+        return FancyHologramsPlugin.get().getWalls().hides(player, wallId, () -> drawnBox(player));
+    }
+
+    /** Where it is drawn, whichever way it is turned: a text goes up from its place, an item or a block is around it. */
+    private double[] drawnBox(Player player) {
+        final var location = getData().getLocation();
+        double aside = 1;
+        double top = 1;
+        double bottom = 1;
+        if (getData() instanceof TextHologramData textData) {
+            int letters = 0;
+            int lines = 0;
+            for (int page = 0; page < textData.getPageCount(); page++) {
+                lines = Math.max(lines, textData.getPageText(page).size());
+            }
+            final Component text = getShownText(player);
+            for (String line : PlainTextComponentSerializer.plainText().serialize(text == null ? Component.empty() : text).split("\n")) {
+                letters = Math.max(letters, line.length());
+            }
+            // a letter takes six pixels and a line ten, of a fortieth of a block; an icon stands above the text
+            aside = Math.max(0.5, letters * 0.075 + (textData.getPageCount() > 1 ? 1 : 0));
+            top = lines * 0.25 + 1.25;
+            bottom = 0;
+        }
+        double x = 0;
+        double y = 0;
+        double z = 0;
+        double scale = 1;
+        if (getData() instanceof DisplayHologramData displayData) {
+            x = displayData.getTranslation().x;
+            y = displayData.getTranslation().y;
+            z = displayData.getTranslation().z;
+            scale = Math.max(Math.abs(displayData.getScale().x), Math.max(Math.abs(displayData.getScale().y), Math.abs(displayData.getScale().z)));
+        }
+        aside = aside * scale + Math.hypot(x, z);
+        return new double[]{location.x() - aside, location.y() + Math.min(0, y) - bottom * scale, location.z() - aside,
+                location.x() + aside, location.y() + Math.max(0, y) + top * scale, location.z() + aside};
+    }
+    // SkyHand end
 
     /**
      * Checks and updates the shown state for a player.

@@ -88,4 +88,7 @@ public interface FancyHologramsPlugin {
             return plugin;
         }
     }
+
+    // SkyHand: what walls hide from each player
+    de.oliver.fancyholograms.util.Walls getWalls();
 }
